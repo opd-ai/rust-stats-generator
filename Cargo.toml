@@ -1,0 +1,27 @@
+[package]
+name = "rust-stats-generator"
+version = "0.1.0"
+edition = "2021"
+description = "A Rust static analysis CLI tool that generates comprehensive statistical reports on code structure, complexity, and patterns"
+license = "MIT"
+
+[[bin]]
+name = "rust-stats-generator"
+path = "src/main.rs"
+
+[dependencies]
+syn = { version = "2", features = ["full", "parsing", "visit"] }
+proc-macro2 = "1"
+quote = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+rusqlite = { version = "0.31", features = ["bundled"] }
+walkdir = "2"
+glob = "0.3"
+colored = "2"
+comfy-table = "7"
+rayon = "1"
+chrono = { version = "0.4", features = ["serde"] }
+regex = "1"

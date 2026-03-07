@@ -1,0 +1,30 @@
+/// Analysis engine modules.
+pub mod function;
+pub mod structs;
+pub mod traits;
+pub mod package;
+pub mod pattern;
+pub mod naming;
+pub mod duplication;
+pub mod documentation;
+pub mod placement;
+pub mod organization;
+pub mod burden;
+pub mod complexity;
+pub mod concurrency;
+pub mod statistics;
+
+pub use function::*;
+pub use structs::*;
+pub use traits::*;
+pub use package::*;
+pub use pattern::*;
+pub use naming::*;
+pub use duplication::*;
+pub use documentation::*;
+pub use placement::*;
+pub use organization::*;
+pub use burden::*;
+pub use complexity::*;
+pub use concurrency::*;
+pub use statistics::*;
