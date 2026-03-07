@@ -448,7 +448,7 @@ jobs:
 
       - name: Check for regressions against baseline
         run: |
-          rust-stats-generator diff .baseline.json current.json --format json > diff.json
+          rust-stats-generator diff .baseline.json current.json --format json | tee diff.json
 
       - name: Upload diff report
         if: always()
@@ -487,7 +487,7 @@ exclude_patterns = ["target/**"]
 min_similarity = 0.8
 ```
 
-> **Important:** CLI arguments always take precedence over config file values. The `--enforce-thresholds` flag defaults to `false` and `--format` defaults to `"console"`, so when using a config file you must also pass these flags explicitly on the command line, or they will be overridden by CLI defaults:
+> **Important:** CLI arguments always take precedence over config file values. The `--enforce-thresholds` flag defaults to `false` and `--format` defaults to `"console"`, so these flags must be passed explicitly on the command line to override their default values, even when using a config file:
 
 ```bash
 # Config file alone is not sufficient for enforce/format — pass flags explicitly:
