@@ -12,7 +12,7 @@ A complete port of [opd-ai/go-stats-generator](https://github.com/opd-ai/go-stat
 - **Struct & Enum Analysis** — Field counts, derive tracking, impl block counting, method density
 - **Trait Analysis** — Required vs. default methods, supertraits, associated types and constants
 - **Documentation Coverage** — Public item doc coverage ratio, module-level doc detection, doc quality scoring
-- **Code Duplication Detection** — AST-based Type 1 (exact), Type 2 (renamed), and Type 3 (near-miss) clone detection with configurable similarity thresholds
+- **Code Duplication Detection** — Line-based Type 1 (exact) and Type 2 (renamed) clone detection with configurable block size thresholds
 - **Naming Convention Analysis** — snake_case, CamelCase, SCREAMING_SNAKE_CASE validation, short/long name detection
 - **Maintenance Burden Metrics** — Magic numbers, `unwrap()`/`expect()` counts, `unsafe` blocks, `#[allow(dead_code)]` tracking, `.clone()` density, TODO/FIXME counts
 - **Concurrency Analysis** — `async`/`await` usage, `Arc`/`Mutex`/`RwLock` density, channel usage, `spawn()` calls
@@ -177,10 +177,11 @@ Use `--enforce-thresholds` to fail builds when quality standards are not met:
 rust-stats-generator analyze . \
   --enforce-thresholds \
   --max-complexity 10 \
-  --max-function-length 30 \
   --min-doc-coverage 0.6 \
   --skip-tests
 ```
+
+> **Note:** Currently enforced thresholds: `max_complexity`, `min_doc_coverage`, and `max_file_lines` (via `organization.files_over_limit`). Other thresholds are computed and included in reports but not yet enforced by `--enforce-thresholds`.
 
 ### GitHub Actions Example
 

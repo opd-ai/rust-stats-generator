@@ -55,7 +55,7 @@ Every metric produced by `rust-stats-generator` maps to a concrete slop pattern.
 | Category | Slop Signal | What `rust-stats-generator` Detects | Remediation |
 |---|---|---|---|
 | **Complexity bloat** | Single functions doing too much | Cyclomatic complexity > threshold (`max_complexity`), cognitive complexity spikes, function line count > `max_function_length` | Extract helper functions, use early returns, simplify control flow |
-| **Copy-paste duplication** | Repeated logic with minor variations | AST-based Type 1/2/3 clone detection (`duplication_ratio`, `clone_pairs`) | Extract shared logic into functions, use generics or traits |
+| **Copy-paste duplication** | Repeated logic with minor variations | Line-based Type 1/2 clone detection (`duplication_ratio`, `clone_pairs`; Type 3 clones currently not reported) | Extract shared logic into functions, use generics or traits |
 | **Missing documentation** | Pub API with zero doc comments | Doc coverage < `min_doc_coverage` on `pub` items, missing `//!` module docs | Add `///` doc comments to public items, add `//!` to modules |
 | **Naming laziness** | `data`, `result`, `tmp`, `handle_stuff` | Short/generic identifier detection, naming convention violations (`naming.violation_rate`) | Use descriptive domain-specific names |
 | **Over-nesting** | Deeply nested `if`/`match`/`loop` blocks | Nesting depth > `max_nesting_depth`, cognitive complexity penalties | Use early returns, extract match arms, flatten with combinators |
@@ -93,7 +93,7 @@ LLMs use `.unwrap()` instead of proper error handling, especially in non-test co
 
 LLMs default to dynamic dispatch when generics or enums would suffice.
 
-- **Detection:** Trait usage analysis via `patterns.error_impl_count` and trait metrics
+- **Detection (future work):** Planned explicit metric and analyzer for `Box<dyn Trait>` occurrences; current versions do not automatically track this pattern
 - **Remediation:** Use generics with trait bounds, or enum dispatch for closed sets
 
 ### 4. Derive Spam
@@ -123,7 +123,7 @@ LLMs dump everything into one file instead of organizing into focused modules.
 
 LLMs create error types without `Display`/`Error` impls, breaking the standard error contract.
 
-- **Detection:** `patterns.error_impl_count` vs `patterns.display_debug_count` — flag types implementing `Error` without `Display`
+- **Detection:** Heuristic comparison of aggregate counts `patterns.error_impl_count` vs `patterns.display_debug_count` to identify codebases likely containing `Error` impls without corresponding `Display` impls (does not currently report per-type violations)
 - **Remediation:** Implement `Display` for every error type, consider `thiserror` crate
 
 ### 8. Missing Design Patterns
@@ -185,11 +185,10 @@ To **enforce** thresholds and block commits on regression:
 # Enforce thresholds — exit code 1 on any violation
 rust-stats-generator analyze . --enforce-thresholds \
   --max-complexity 10 \
-  --max-function-length 30 \
   --min-doc-coverage 0.6
 ```
 
-If any threshold is violated, exit code 1 blocks the commit/merge. The JSON output tells the LLM (or developer) **exactly what regressed and by how much**.
+> **Note:** The CLI currently enforces three thresholds: `max_complexity` (flags when any function's cyclomatic complexity exceeds the value), `min_doc_coverage` (flags when overall doc coverage falls below the ratio), and `max_file_lines` (flags when files exceed the configured line limit via `organization.files_over_limit`). Other thresholds (`max_function_length`, `max_params`, `max_nesting_depth`) are computed and reported in the JSON output but are **not yet enforced** by `--enforce-thresholds`. See the [ROADMAP](../ROADMAP.md) for planned enforcement expansion.
 
 ### Phase 3: Post-Facto Remediation
 
@@ -231,9 +230,11 @@ The LLM receives structured, actionable data — not vague instructions — and 
 
 The tool is designed so its **JSON output is the LLM's input** in a remediation loop. This is not incidental — it is the primary design goal.
 
-### JSON Violation Schema
+### JSON Violation Schema (Proposed)
 
-Every violation in the JSON output includes fields optimized for LLM consumption:
+> **Status:** This is a **target design** for structured violation output. The current `analyze --format json` command outputs a `Report` object containing raw metrics; it does not include a `violations[]` array. The `--enforce-thresholds` flag currently prints violation messages to stderr and exits with code 1. The structured violation schema below is the planned format for a future `--violations` output mode. Wrapper tooling can derive this structure from the raw JSON report today. See the [ROADMAP](../ROADMAP.md) for the implementation timeline.
+
+The planned violation format includes fields optimized for LLM consumption:
 
 | Field | Type | Purpose |
 |---|---|---|
@@ -265,20 +266,35 @@ An LLM receiving this knows **exactly** what to fix, **where**, and **how much**
 
 #### Violation Categories
 
-Violations are derived from the following report sections:
+The CLI today enforces a small set of thresholds and reports them as **plain-text messages** (for example, flagging functions whose complexity exceeds `max_complexity`). The JSON examples in this document show the **intended** structured violation format that wrapper tooling can derive from the raw metrics.
 
-| Report Section | Violation Metric | Threshold Source |
-|---|---|---|
-| `functions[]` | `cyclomatic_complexity` | `max_complexity` (default: 10) |
-| `functions[]` | `cognitive_complexity` | Derived from `max_complexity` |
-| `functions[]` | `total_lines` | `max_function_length` (default: 30) |
-| `functions[]` | `param_count` | `max_params` (default: 5) |
-| `functions[]` | `max_nesting_depth` | `max_nesting_depth` (default: 4) |
-| `documentation` | `coverage_ratio` | `min_doc_coverage` (default: 0.6) |
-| `files[]` | `total_lines` | `max_file_lines` (default: 500) |
-| `naming` | `violation_rate` | Implicit (any violation is flagged) |
-| `duplication` | `duplication_ratio` | `min_similarity` (default: 0.8) |
-| `burden` | `unwrap_count`, `magic_numbers`, etc. | Trend-based regression detection |
+To avoid confusion, this section distinguishes between **currently enforced** CLI thresholds and **planned / design** metrics that are not yet emitted as structured per-item violations.
+
+**Currently enforced thresholds (CLI-level)**
+
+These metrics are enforced by the CLI via threshold checks and plain-text output:
+
+| Report Section | Violation Metric | Threshold Source | Status |
+|---|---|---|---|
+| `function_summary` | `max_complexity` | `max_complexity` (default: 10) | implemented |
+| `documentation` | `coverage_ratio` | `min_doc_coverage` (default: 0.6) | implemented |
+| `organization` | `files_over_limit` | `max_file_lines` (default: 500) | implemented |
+
+**Planned / design-time violation mappings**
+
+The following metrics are part of the architectural design for structured violation reporting, but are not yet enforced directly by the CLI. They are suitable for downstream tooling that post-processes the raw JSON report into per-item violations:
+
+| Report Section | Violation Metric | Threshold Source | Status |
+|---|---|---|---|
+| `functions[]` | `cyclomatic_complexity` (per-function) | `max_complexity` (default: 10) | planned |
+| `functions[]` | `cognitive_complexity` | Derived from `max_complexity` | planned |
+| `functions[]` | `total_lines` | `max_function_length` (default: 30) | planned |
+| `functions[]` | `param_count` | `max_params` (default: 5) | planned |
+| `functions[]` | `max_nesting_depth` | `max_nesting_depth` (default: 4) | planned |
+| `files[]` | `total_lines` | `max_file_lines` (default: 500) | planned |
+| `naming` | `violation_rate` | Implicit (any naming violation is flagged) | planned |
+| `duplication` | `duplication_ratio` | `min_similarity` (default: 0.8) | planned |
+| `burden` | `unwrap_count`, `magic_numbers`, etc. | Trend-based regression detection (no fixed threshold) | planned / roadmap |
 
 #### Full Report JSON Structure
 
@@ -432,14 +448,14 @@ jobs:
 
       - name: Check for regressions against baseline
         run: |
-          rust-stats-generator diff .baseline.json current.json --format json
+          rust-stats-generator diff .baseline.json current.json --format json > diff.json
 
       - name: Upload diff report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: slop-diff
-          path: current.json
+          path: diff.json
 ```
 
 ### Pre-Commit Hook
@@ -471,11 +487,15 @@ exclude_patterns = ["target/**"]
 min_similarity = 0.8
 ```
 
-Then in CI, simply:
+> **Important:** CLI arguments always take precedence over config file values. The `--enforce-thresholds` flag defaults to `false` and `--format` defaults to `"console"`, so when using a config file you must also pass these flags explicitly on the command line, or they will be overridden by CLI defaults:
 
 ```bash
-rust-stats-generator analyze . --config rust-stats-generator.toml
+# Config file alone is not sufficient for enforce/format — pass flags explicitly:
+rust-stats-generator analyze . --config rust-stats-generator.toml \
+  --enforce-thresholds --format json
 ```
+
+> Fields like `exclude_patterns` and `min_similarity` are defined in the config schema but are not yet wired into file discovery or duplication analysis. See the [ROADMAP](../ROADMAP.md) for planned config integration.
 
 ---
 
