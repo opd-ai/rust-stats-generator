@@ -4,7 +4,7 @@ use walkdir::WalkDir;
 /// Options for file discovery.
 #[derive(Debug, Clone)]
 pub struct DiscoverOptions {
-    /// Whether to skip test files (`tests/` dirs and `#[cfg(test)]` detection).
+    /// Whether to skip test files (skips `tests/` directories).
     pub skip_tests: bool,
     /// Whether to skip generated files (`*.generated.rs`).
     pub skip_generated: bool,

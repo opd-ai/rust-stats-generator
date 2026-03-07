@@ -19,7 +19,8 @@ impl PatternVisitor {
 
 impl<'ast> Visit<'ast> for PatternVisitor {
     fn visit_item_impl(&mut self, node: &'ast ItemImpl) {
-        let type_str = quote::quote!(#node.self_ty).to_string();
+        let self_ty = &node.self_ty;
+        let type_str = quote::quote!(#self_ty).to_string();
 
         for item in &node.items {
             if let ImplItem::Fn(method) = item {

@@ -3,7 +3,7 @@ use rusqlite::{Connection, params};
 use serde_json;
 use crate::metrics::Report;
 
-/// A stored baseline snapshot.
+/// A stored baseline snapshot (includes full JSON payload).
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     /// Unique identifier for this snapshot.
@@ -14,6 +14,17 @@ pub struct Snapshot {
     pub created_at: String,
     /// The serialized report JSON.
     pub report_json: String,
+}
+
+/// A lightweight snapshot summary (no JSON payload).
+#[derive(Debug, Clone)]
+pub struct SnapshotInfo {
+    /// Unique identifier for this snapshot.
+    pub id: String,
+    /// Human-readable label.
+    pub label: String,
+    /// ISO 8601 timestamp.
+    pub created_at: String,
 }
 
 /// Storage backend for historical metrics.
@@ -85,45 +96,63 @@ impl Storage {
         }
     }
 
-    /// List all snapshots (id, label, created_at).
-    pub fn list_snapshots(&self) -> Result<Vec<Snapshot>, rusqlite::Error> {
+    /// List snapshot summaries (id, label, created_at) without loading JSON payloads.
+    /// Results are ordered oldest-to-newest by `created_at`.
+    pub fn list_snapshots(&self) -> Result<Vec<SnapshotInfo>, rusqlite::Error> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, label, created_at, report_json FROM snapshots ORDER BY created_at DESC"
+            "SELECT id, label, created_at FROM snapshots ORDER BY created_at ASC"
         )?;
         let rows = stmt.query_map([], |row| {
-            Ok(Snapshot {
+            Ok(SnapshotInfo {
                 id: row.get(0)?,
                 label: row.get(1)?,
                 created_at: row.get(2)?,
-                report_json: row.get(3)?,
             })
         })?;
         rows.collect()
     }
 
-    /// Load all reports as (timestamp_f64, report) pairs for trend analysis.
+    /// Load all reports ordered oldest→newest as (epoch_days_f64, report) pairs for trend analysis.
     pub fn load_trend_data(&self) -> Result<Vec<(f64, Report)>, Box<dyn std::error::Error>> {
-        let snapshots = self.list_snapshots()?;
+        let mut stmt = self.conn.prepare(
+            "SELECT created_at, report_json FROM snapshots ORDER BY created_at ASC"
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let ts: String = row.get(0)?;
+            let json: String = row.get(1)?;
+            Ok((ts, json))
+        })?;
+
         let mut result = Vec::new();
-        for (i, snap) in snapshots.iter().enumerate() {
-            let report: Report = serde_json::from_str(&snap.report_json)?;
-            result.push((i as f64, report));
+        for row in rows {
+            let (ts, json) = row?;
+            let report: Report = serde_json::from_str(&json)?;
+            let x = parse_epoch_days(&ts);
+            result.push((x, report));
         }
         Ok(result)
     }
 }
 
-/// Default database file path.
-pub fn default_db_path() -> std::path::PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    std::path::PathBuf::from(home).join(".rust-stats-generator").join("metrics.db")
+/// Parse an RFC 3339 timestamp string into days since Unix epoch (as f64).
+fn parse_epoch_days(ts: &str) -> f64 {
+    use chrono::DateTime;
+    DateTime::parse_from_rfc3339(ts)
+        .map(|dt| dt.timestamp() as f64 / 86400.0)
+        .unwrap_or(0.0)
 }
 
-/// Ensure the default database directory exists.
-pub fn ensure_db_dir() -> Result<(), std::io::Error> {
-    let path = default_db_path();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+/// Return the default database file path.
+/// Uses `XDG_DATA_HOME` (Linux) or `APPDATA` (Windows) when set;
+/// otherwise falls back to `$HOME/.rust-stats-generator` to preserve
+/// the original hidden-directory convention on Unix.
+pub fn default_db_path() -> std::path::PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+        return std::path::PathBuf::from(xdg).join("rust-stats-generator").join("metrics.db");
     }
-    Ok(())
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        return std::path::PathBuf::from(appdata).join("rust-stats-generator").join("metrics.db");
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    std::path::PathBuf::from(home).join(".rust-stats-generator").join("metrics.db")
 }

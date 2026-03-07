@@ -4,6 +4,7 @@ use crate::storage::{Storage, default_db_path};
 use crate::analyzer::statistics::{compute_trend, forecast, detect_regressions};
 use crate::metrics::trend_stats::TrendStatistics;
 use colored::Colorize;
+use chrono::Utc;
 
 /// Arguments for the `trend` subcommand.
 #[derive(Args, Debug)]
@@ -67,7 +68,7 @@ pub fn run_trend(args: &TrendArgs) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Analyze trends over the stored snapshots.
 fn run_trend_analyze(args: &TrendAnalyzeArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let stats = load_trend_stats(args.db.clone())?;
+    let stats = load_trend_stats(args.db.clone(), Some(args.days))?;
 
     if stats.is_empty() {
         println!("Not enough data for trend analysis (need >= 2 snapshots).");
@@ -95,7 +96,7 @@ fn run_trend_analyze(args: &TrendAnalyzeArgs) -> Result<(), Box<dyn std::error::
 
 /// Forecast future metric values.
 fn run_trend_forecast(args: &TrendForecastArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let stats = load_trend_stats(args.db.clone())?;
+    let stats = load_trend_stats(args.db.clone(), None)?;
 
     if stats.is_empty() {
         println!("Not enough data for forecasting.");
@@ -118,7 +119,7 @@ fn run_trend_forecast(args: &TrendForecastArgs) -> Result<(), Box<dyn std::error
 
 /// Detect metric regressions.
 fn run_trend_regressions(args: &TrendRegressionsArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let stats = load_trend_stats(args.db.clone())?;
+    let stats = load_trend_stats(args.db.clone(), None)?;
 
     let regressions = detect_regressions(&stats, args.threshold);
     if regressions.is_empty() {
@@ -133,16 +134,24 @@ fn run_trend_regressions(args: &TrendRegressionsArgs) -> Result<(), Box<dyn std:
     Ok(())
 }
 
-/// Load trend statistics from the database.
+/// Load trend statistics from the database, optionally filtering to the last `days` days.
 fn load_trend_stats(
     db: Option<PathBuf>,
+    days_window: Option<u32>,
 ) -> Result<Vec<TrendStatistics>, Box<dyn std::error::Error>> {
     let db_path = db.unwrap_or_else(default_db_path);
     if !db_path.exists() {
         return Ok(Vec::new());
     }
     let storage = Storage::open(&db_path)?;
-    let data = storage.load_trend_data()?;
+    let mut data = storage.load_trend_data()?;
+
+    // Filter by time window if requested
+    if let Some(days) = days_window {
+        let cutoff = chrono::Utc::now().timestamp() as f64 / 86400.0 - days as f64;
+        data.retain(|(ts, _)| *ts >= cutoff);
+    }
+
     if data.len() < 2 {
         return Ok(Vec::new());
     }
@@ -155,11 +164,11 @@ fn load_trend_stats(
         ("naming_violation_rate", Box::new(|r| r.naming.violation_rate)),
     ];
 
+    // Use real timestamps (epoch days) as x-values, oldest→newest
     let stats: Vec<TrendStatistics> = metrics.iter()
         .map(|(name, extractor)| {
             let points: Vec<(f64, f64)> = data.iter()
-                .enumerate()
-                .map(|(i, (_, r))| (i as f64, extractor(r)))
+                .map(|(ts, r)| (*ts, extractor(r)))
                 .collect();
             compute_trend(name, &points)
         })

@@ -296,17 +296,26 @@ fn count_bool_ops_in_expr(expr: &Expr) -> u32 {
     }
 }
 
-/// Count lines in a block by examining its span representation.
+/// Count lines in a block using span line information from the AST.
+///
+/// Returns `(total, code, comment, blank)`. When span data is not available
+/// (synthetic or macro-generated code), all counts are zero.
+///
+/// Note: because the original source text is not accessible here, this function
+/// reports all lines as code lines (comment_lines=0, blank_lines=0). For accurate
+/// per-category counts, pass the source text via `count_file_lines` at the file level.
 pub fn count_block_lines(block: &Block) -> (usize, usize, usize, usize) {
-    let tokens = quote::quote!(#block).to_string();
-    let total = tokens.lines().count();
-    let code = tokens.lines().filter(|l| {
-        let t = l.trim();
-        !t.is_empty() && !t.starts_with("//")
-    }).count();
-    let comment = tokens.lines().filter(|l| l.trim().starts_with("//")).count();
-    let blank = tokens.lines().filter(|l| l.trim().is_empty()).count();
-    (total, code, comment, blank)
+    let start_line = block.brace_token.span.open().start().line;
+    let end_line = block.brace_token.span.close().end().line;
+
+    if start_line == 0 || end_line < start_line {
+        // Span data not available (e.g., synthetic or macro-generated code).
+        return (0, 0, 0, 0);
+    }
+
+    let total = end_line - start_line + 1;
+    // Without original source text, approximate: all lines reported as code.
+    (total, total, 0, 0)
 }
 
 /// Compute maximum nesting depth in a block.

@@ -1,5 +1,5 @@
 use colored::Colorize;
-use comfy_table::{Table, Cell, Color, Attribute};
+use comfy_table::{Table, Cell, Attribute};
 use crate::metrics::Report;
 
 /// Print the report to stdout using colored console output.

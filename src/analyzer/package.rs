@@ -30,12 +30,12 @@ impl<'ast> Visit<'ast> for PackageVisitor {
         self.imports.push(path.clone());
         *self.file_import_counts.entry(self.file.clone()).or_insert(0) += 1;
 
-        // Determine if external or internal
-        let first = path.split("::").next().unwrap_or("").trim_start_matches("crate");
-        if first == "crate" || first == "super" || first == "self" {
+        // Determine if external or internal using the raw first path segment
+        let first_segment = path.split("::").next().unwrap_or("");
+        if first_segment == "crate" || first_segment == "super" || first_segment == "self" {
             self.internal_modules.push(path);
         } else {
-            let crate_name = path.split("::").next().unwrap_or("").to_string();
+            let crate_name = first_segment.to_string();
             if !crate_name.is_empty() && !self.external_crates.contains(&crate_name) {
                 self.external_crates.push(crate_name);
             }
@@ -110,7 +110,7 @@ pub fn aggregate_module_deps(visitors: &[PackageVisitor]) -> ModuleDepsMetrics {
         .map(|v| v.external_crates.len())
         .sum::<usize>();
     let coupling_score = if file_count > 0 {
-        (ext_count as f64 / file_count as f64).min(1.0) / 10.0
+        ((ext_count as f64 / file_count as f64) / 10.0).min(1.0)
     } else {
         0.0
     };

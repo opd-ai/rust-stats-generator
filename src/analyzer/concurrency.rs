@@ -29,6 +29,7 @@ impl<'ast> Visit<'ast> for ConcurrencyVisitor {
 
     fn visit_expr_await(&mut self, node: &'ast ExprAwait) {
         self.metrics.await_count += 1;
+        self.has_concurrency = true;
         visit::visit_expr_await(self, node);
     }
 

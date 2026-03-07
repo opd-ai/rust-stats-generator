@@ -1,6 +1,6 @@
 use clap::{Args, Subcommand};
 use std::path::PathBuf;
-use crate::storage::{Storage, default_db_path, ensure_db_dir};
+use crate::storage::{Storage, default_db_path};
 use crate::cli::analyze::{AnalyzeArgs, run_analyze};
 
 /// Arguments for the `baseline` subcommand.
@@ -73,8 +73,10 @@ fn run_baseline_create(args: &BaselineCreateArgs) -> Result<(), Box<dyn std::err
     println!("Analyzing {} ...", args.path.display());
     let report = run_analyze(&analyze_args)?;
 
-    ensure_db_dir()?;
     let db_path = args.db.clone().unwrap_or_else(default_db_path);
+    if let Some(parent) = db_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let storage = Storage::open(&db_path)?;
 
     let label = if args.label.is_empty() { &args.id } else { &args.label };

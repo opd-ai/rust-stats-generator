@@ -1,6 +1,5 @@
 use clap::Args;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use rayon::prelude::*;
 use syn::visit::Visit;
 
@@ -214,7 +213,10 @@ struct FileAnalysis {
 fn parse_file(path: &str, source: &str) -> Option<FileAnalysis> {
     let syntax = match syn::parse_file(source) {
         Ok(f) => f,
-        Err(_) => return None,
+        Err(e) => {
+            eprintln!("Failed to parse Rust source file '{}': {}", path, e);
+            return None;
+        }
     };
 
     let mut fn_visitor = FunctionVisitor::new(path.to_string());
